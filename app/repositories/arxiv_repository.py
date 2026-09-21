@@ -1,9 +1,9 @@
 from typing import List
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, delete
+from sqlalchemy import select, delete, func, extract, desc
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.domain.models import Paper, Author, Category
+from app.domain.models import Paper, Author, Category, paper_authors, paper_categories
 from app.schemas import PaperDTO
 from app.domain.interfaces import StorageRepositoryProtocol
 
@@ -85,3 +85,67 @@ class AsyncPostgresRepository(StorageRepositoryProtocol):
 
         await self.session.commit()
         return len(papers)
+
+    async def get_papers_by_category_over_time(self) -> List[dict]:
+        """Aggregate paper count by primary category per year."""
+        stmt = (
+            select(
+                Paper.primary_category.label("category"),
+                extract("year", Paper.published_at).label("year"),
+                func.count(Paper.arxiv_id).label("paper_count")
+            )
+            .group_by("category", "year")
+            .order_by("year", desc("paper_count"))
+        )
+        result = await self.session.execute(stmt)
+        return [
+            {"category": row.category, "year": int(row.year), "paper_count": row.paper_count}
+            for row in result.all()
+        ]
+
+    async def get_top_categories(self, limit: int = 10) -> List[dict]:
+        """Top N categories by total paper count."""
+        stmt = (
+            select(
+                paper_categories.c.category_code.label("category"),
+                func.count(paper_categories.c.paper_id).label("paper_count")
+            )
+            .group_by(paper_categories.c.category_code)
+            .order_by(desc("paper_count"))
+            .limit(limit)
+        )
+        result = await self.session.execute(stmt)
+        return [{"category": row.category, "paper_count": row.paper_count} for row in result.all()]
+
+    async def get_top_authors(self, limit: int = 10) -> List[dict]:
+        """Top N authors by number of published papers."""
+        stmt = (
+            select(
+                Author.id.label("author_id"),
+                Author.name.label("author_name"),
+                func.count(paper_authors.c.paper_id).label("paper_count")
+            )
+            .join(paper_authors, Author.id == paper_authors.c.author_id)
+            .group_by(Author.id, Author.name)
+            .order_by(desc("paper_count"))
+            .limit(limit)
+        )
+        result = await self.session.execute(stmt)
+        return [
+            {"author_id": row.author_id, "author_name": row.author_name, "paper_count": row.paper_count}
+            for row in result.all()
+        ]
+
+    async def get_avg_authors_per_paper(self) -> float:
+        """Calculates the average number of authors across all papers."""
+        subquery = (
+            select(
+                paper_authors.c.paper_id,
+                func.count(paper_authors.c.author_id).label("author_count")
+            )
+            .group_by(paper_authors.c.paper_id)
+            .subquery()
+        )
+        stmt = select(func.coalesce(func.avg(subquery.c.author_count), 0.0))
+        result = await self.session.execute(stmt)
+        return float(result.scalar_one())

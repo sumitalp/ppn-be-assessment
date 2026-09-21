@@ -134,3 +134,35 @@ Override database defaults by setting environment variables in your shell or .en
 ```bash 
 POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=5432 python -m app.cli fetch --total 100
 ```
+
+## Launch Visualization API
+Start the FastAPI server locally using uvicorn:
+```bash
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+- Interactive API Documentation (Swagger UI): Access http://127.0.0.1:8000/docs
+- Analytics Endpoint: GET /api/v1/analytics
+
+### Example Analytics Request:
+```bash
+curl -X GET "[http://127.0.0.1:8000/api/v1/analytics?top_n=5](http://127.0.0.1:8000/api/v1/analytics?top_n=5)"
+```
+
+### Example Response:
+```json
+{
+  "papers_by_category_over_time": [
+    { "category": "cs.AI", "year": 2024, "paper_count": 420 },
+    { "category": "cs.LG", "year": 2024, "paper_count": 310 }
+  ],
+  "top_categories": [
+    { "category": "cs.AI", "paper_count": 1250 },
+    { "category": "cs.LG", "paper_count": 980 }
+  ],
+  "top_authors": [
+    { "author_id": 14, "author_name": "Yoshua Bengio", "paper_count": 45 }
+  ],
+  "avg_authors_per_paper": 3.42
+}
+```
