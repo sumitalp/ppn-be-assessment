@@ -74,6 +74,27 @@ To verify the database container is running and healthy:
 docker ps
 ```
 
+## Database Migrations (Alembic)
+Database schemas are managed using Alembic. Run migrations to set up the database tables and pgvector extension before executing ingestion jobs.
+
+### Apply Migrations (First-Time Setup)
+To upgrade your database to the latest schema version:
+```bash
+alembic upgrade head
+```
+
+### Creating New Migrations
+If you make modifications to SQLAlchemy models inside app/domain/models.py, generate a new migration revision:
+```bash
+alembic revision --autogenerate -m "describe_your_changes"
+```
+
+### Rollback Migrations
+To revert the last applied migration step:
+```bash
+alembic downgrade -1
+```
+
 ## Usage
 Run the ingestion CLI directly from your host environment:
 Fetch and Ingest Papers
