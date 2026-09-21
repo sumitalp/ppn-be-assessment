@@ -1,0 +1,115 @@
+# arXiv Data Ingestion Pipeline
+
+An asynchronous Python pipeline built with **SQLAlchemy 2.0**, **asyncpg**, and **Click** to fetch, parse, and persist research papers from the arXiv API into a **PostgreSQL (pgvector)** database.
+
+---
+
+## Features
+
+- **Async & Concurrent I/O**: Asynchronous data fetching using `httpx` and database operations using `asyncpg`.
+- **Rate Limiting**: Throttles requests to comply with arXiv API usage guidelines.
+- **Vector Search Ready**: Configured with `pgvector` for storing and querying paper embeddings.
+- **Robust CLI**: Command-line interface powered by `Click` for pagination and bulk fetching.
+- **Dockerized PostgreSQL**: Containerized database setup using Docker Compose.
+
+---
+
+## Project Structure
+
+```text
+.
+├── app/
+│   ├── cli.py          # Click command-line entrypoint
+│   ├── core/           # config.py, db.py - Environment and database configuration
+│   ├── domain/         # models.py, interface.py - Pydantic and Protocols 
+│   ├── ingestion/      # arxiv_fetcher.py, arxiv_parser.py - Ingestion services
+│   ├── repositories/   # arxiv_repository.py  - Repositories
+│   └── schemas/        # All DTO's relies here
+├── docker-compose.yml  # Docker setup for PostgreSQL with pgvector extension
+├── requirements.txt    # Python dependencies
+└── README.md
+```
+
+## Prerequisites
+Ensure you have the following installed on your host machine:
+Python 3.11+
+Docker & Docker Compose
+pip and virtualenv
+
+## Getting Started
+1. Clone the Repository
+git clone <your-repository-url>
+cd <repository-directory>
+
+2. Set Up Python Virtual Environment
+
+- Create virtual environment
+```bash 
+python -m venv venv
+```
+
+- Activate virtual environment
+- On Linux/macOS:
+```bash
+source venv/bin/activate
+```
+- On Windows:
+```bash
+venv\Scripts\activate
+```
+
+- Install dependencies
+```bash
+pip install -r requirements.txt
+```
+
+3. Start PostgreSQL Database
+Launch the pgvector container in detached mode:
+```bash
+docker compose up -d db
+```
+
+To verify the database container is running and healthy:
+```bash 
+docker ps
+```
+
+## Usage
+Run the ingestion CLI directly from your host environment:
+Fetch and Ingest Papers
+```bash
+python -m app.cli fetch --start 0 --max-results 100 --total 1000
+```
+
+## CLI Options:
+
+| Option | Default Value | Description |
+| :---     | :---    | :---    |
+| --query     | cat:cs.AI OR cat:cs.LG OR cat:cs.CL   | arXiv API search query expression    |
+| --start     | 0     | Offset pagination index     |
+| --max-results | 100 | Number of papers to fetch per request batch |
+| --total | 1000 | Target total number of papers to ingest |
+
+
+### Examples
+Fetch 50 Computer Vision papers:
+```bash
+python -m app.cli fetch --query "cat:cs.CV" --start 0 --max-results 25 --total 50
+```
+
+## Environment Variables
+Override database defaults by setting environment variables in your shell or .env file:
+
+| Variable |	Default (Host Run) |	Description |
+| :-- | :-- | :-- |
+| POSTGRES_USER	| postgres	| Database user |
+|POSTGRES_PASSWORD|	postgres|	Database password|
+|POSTGRES_HOST|	127.0.0.1|	Database host|
+|POSTGRES_PORT|	5432|	Database port|
+|POSTGRES_DB|	arxiv_db|	Target database name|
+
+
+### Example:
+```bash 
+POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=5432 python -m app.cli fetch --total 100
+```

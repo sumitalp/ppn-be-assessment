@@ -1,0 +1,27 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: arxiv_postgres
+    env_file: .env
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -e POSTGRES_PASSWORD=$${POSTGRES_PASSWORD}"], interval: 5s, retries: 10 }
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  # migrate:
+  #   build: .
+  #   command: alembic upgrade head
+  #   depends_on: { db: { condition: service_healthy } }
+
+  # ingestion:
+  #   build: .
+  #   container_name: arxiv_ingestion_cli
+  #   profiles: ["tools"]
+  #   # entrypoint: ["python", "-m", "app.cli"]
+  #   env_file: .env
+  #   # depends_on: { migrate: { condition: service_completed_successfully } }
+  #   depends_on: { db: { condition: service_healthy } }
+
+volumes:
+  pgdata:
