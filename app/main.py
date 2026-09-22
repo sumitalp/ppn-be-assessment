@@ -1,10 +1,11 @@
 import asyncio
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Depends, Query
+from fastapi import FastAPI, Depends, Query, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import get_db, engine
 from app.repositories.arxiv_repository import AsyncPostgresRepository
-from app.schemas import VisualizationMetricsResponse
+from app.services.rag_service import RAGService
+from app.schemas import VisualizationMetricsResponse, AskQuestionResponse, AskQuestionRequest
 
 
 @asynccontextmanager
@@ -52,3 +53,32 @@ async def get_visualization_metrics(
         "top_authors": top_authors,
         "avg_authors_per_paper": round(avg_authors, 2)
     }
+
+@app.post(
+    "/ask",
+    response_model=AskQuestionResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Ask natural-language questions grounded on paper abstracts"
+)
+async def ask_rag_question(
+    payload: AskQuestionRequest,
+    db: AsyncSession = Depends(get_db)
+):
+    try:
+        repo = AsyncPostgresRepository(db)
+        rag_service = RAGService(repo)
+        result = await rag_service.answer_question(
+            question=payload.question,
+            top_k=payload.top_k
+        )
+        return result
+    except RuntimeError as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(e)
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"An error occurred while processing your question: {str(e)}"
+        )

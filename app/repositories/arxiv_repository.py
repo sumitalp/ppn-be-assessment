@@ -1,4 +1,4 @@
-from typing import List
+from typing import List, Tuple
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete, func, extract, desc
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -60,7 +60,8 @@ class AsyncPostgresRepository(StorageRepositoryProtocol):
                 updated_at=dto.updated_at,
                 primary_category=dto.primary_category,
                 doi=dto.doi,
-                journal_ref=dto.journal_ref
+                journal_ref=dto.journal_ref,
+                embedding=dto.embedding
             ).on_conflict_do_update(
                 index_elements=['arxiv_id'],
                 set_={
@@ -69,7 +70,8 @@ class AsyncPostgresRepository(StorageRepositoryProtocol):
                     'updated_at': dto.updated_at,
                     'primary_category': dto.primary_category,
                     'doi': dto.doi,
-                    'journal_ref': dto.journal_ref
+                    'journal_ref': dto.journal_ref,
+                    'embedding': dto.embedding
                 }
             )
             await self.session.execute(stmt)
@@ -149,3 +151,25 @@ class AsyncPostgresRepository(StorageRepositoryProtocol):
         stmt = select(func.coalesce(func.avg(subquery.c.author_count), 0.0))
         result = await self.session.execute(stmt)
         return float(result.scalar_one())
+
+    async def search_similar_papers(
+        self, query_vector: List[float], top_k: int = 5, distance_threshold: float = 0.6
+    ) -> List[Tuple[Paper, float]]:
+        """
+        Retrieves the top_k papers nearest to the query vector using cosine distance.
+        Filters out papers whose cosine distance exceeds distance_threshold.
+        """
+        # Cosine distance operator in pgvector: Paper.embedding.cosine_distance(query_vector)
+        distance_expr = Paper.embedding.cosine_distance(query_vector)
+        
+        stmt = (
+            select(Paper, distance_expr.label("distance"))
+            .where(Paper.embedding.is_not(None))
+            .where(distance_expr <= distance_threshold)  # Filter weak matches
+            .order_by(distance_expr)
+            .limit(top_k)
+        )
+        
+        result = await self.session.execute(stmt)
+        return [(row.Paper, float(row.distance)) for row in result.all()]
+

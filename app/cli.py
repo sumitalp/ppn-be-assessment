@@ -1,9 +1,12 @@
 import asyncio
 import click
+from sqlalchemy import select
 from app.core.db import init_db, AsyncSessionLocal, engine
+from app.domain.models import Paper
 from app.ingestion.arxiv_fetcher import RateLimitedArxivFetcher
 from app.ingestion.arxiv_parser import ArxivXmlParser
 from app.repositories.arxiv_repository import AsyncPostgresRepository
+from app.services.embedding import EmbeddingService
 
 @click.group()
 def cli():
@@ -21,6 +24,7 @@ def fetch(query: str, start: int, max_results: int, total: int):
         await init_db()
         fetcher = RateLimitedArxivFetcher(delay_seconds=3.0)
         parser = ArxivXmlParser()
+        embed_service = EmbeddingService()
 
         current_start = start
         fetched_count = 0
@@ -28,24 +32,29 @@ def fetch(query: str, start: int, max_results: int, total: int):
         click.echo(f"[INFO] Initializing ingestion run. Target: {total} papers...")
 
         try:
-            while fetched_count < total:
-                batch_limit = min(max_results, total - fetched_count)
-                click.echo(f"[INFO] Fetching batch at offset {current_start} (limit={batch_limit})...")
+            async with AsyncSessionLocal() as session:
+                repo = AsyncPostgresRepository(session)
+                while fetched_count < total:
+                    batch_limit = min(max_results, total - fetched_count)
+                    click.echo(f"[INFO] Fetching batch at offset {current_start} (limit={batch_limit})...")
 
-                xml_data = await fetcher.fetch(query, start=current_start, max_results=batch_limit)
-                papers = parser.parse(xml_data)
+                    xml_data = await fetcher.fetch(query, start=current_start, max_results=batch_limit)
+                    papers = parser.parse(xml_data)
 
-                if not papers:
-                    click.echo("[WARN] No more records available from arXiv API.")
-                    break
+                    if not papers:
+                        click.echo("[WARN] No more records available from arXiv API.")
+                        break
 
-                async with AsyncSessionLocal() as session:
-                    repo = AsyncPostgresRepository(session)
+                    click.echo(f"Generating Ollama embeddings for {len(papers)} papers...")
+                    for dto in papers:
+                        combined_text = f"Title: {dto.title}. Abstract: {dto.summary}"
+                        dto.embedding = await embed_service.generate_embedding(combined_text)
+                    
                     count = await repo.save_batch(papers)
 
-                fetched_count += count
-                current_start += count
-                click.echo(f"[SUCCESS] Ingested {count} records. Overall Progress: {fetched_count}/{total}")
+                    fetched_count += count
+                    current_start += count
+                    click.echo(f"[SUCCESS] Ingested {count} records. Overall Progress: {fetched_count}/{total}")
 
             click.echo("[COMPLETE] Ingestion job finished.")
 

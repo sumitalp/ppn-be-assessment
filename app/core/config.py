@@ -9,9 +9,15 @@ class Settings(BaseSettings):
     DB_PORT: int = (Field(validation_alias="POSTGRES_PORT", default="5432"))
     DB_NAME: str = Field(validation_alias="POSTGRES_DB", default="arxiv_db")
 
+    # Ollama Settings
+    OLLAMA_BASE_URL: str = "http://127.0.0.1:11434/v1"
+    EMBEDDING_MODEL: str =  "nomic-embed-text"
+    LLM_MODEL: str = "qwen3.5:4b" # "llama3.2"
+
     model_config = SettingsConfigDict(
         env_file=".env", 
-        env_file_encoding="utf-8"
+        env_file_encoding="utf-8",
+        extra="ignore"
     )
 
     @property

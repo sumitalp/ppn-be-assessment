@@ -13,5 +13,6 @@ class PaperDTO(BaseModel):
     authors: List[str]
     doi: Optional[str] = None
     journal_ref: Optional[str] = None
+    embedding: Optional[List[float]] = None
 
     model_config = ConfigDict(from_attributes=True)

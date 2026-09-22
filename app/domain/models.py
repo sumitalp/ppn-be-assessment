@@ -37,7 +37,7 @@ class Paper(Base):
     doi: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     journal_ref: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     
-    embedding: Mapped[Optional[List[float]]] = mapped_column(Vector(1536), nullable=True)
+    embedding: Mapped[Optional[List[float]]] = mapped_column(Vector(768), nullable=True)
 
     authors: Mapped[List["Author"]] = relationship(
         "Author", secondary=paper_authors, back_populates="papers", lazy="selectin"
