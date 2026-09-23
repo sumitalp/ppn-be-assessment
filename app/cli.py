@@ -2,6 +2,7 @@ import asyncio
 import click
 import httpx
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
+from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from app.core.config import settings
 from app.core.db import init_db, AsyncSessionLocal, engine
@@ -22,7 +23,7 @@ from app.services.embedding import EmbeddingService
 async def wait_for_services(session_factory, ollama_url: str):
     # Test DB Connection
     async with session_factory() as session:
-        await session.execute("SELECT 1")
+        await session.execute(text("SELECT 1"))
     
     # Test Ollama Readiness
     async with httpx.AsyncClient() as client:

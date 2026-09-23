@@ -135,8 +135,8 @@ docker compose run --rm ingestion python -m app.cli fetch --query "cat:cs.AI OR 
 ## API Reference
 Once running, interactive API documentation is accessible at http://localhost:8000/docs.
 1. Analytics & Visualizations
-  - Endpoint: GET /api/v1/visualization/analytics
-  - Query Params: top_n (integer, default=10)
+  - Endpoint: GET /api/v1/analytics
+  - Query Params: top_n (integer, default=10, min=1, max=100)
   - Description: Returns database-level aggregations (top categories, publications over time, author statistics) directly computed in PostgreSQL. 
   ```bash
   curl -X GET "http://localhost:8000/api/v1/visualization/analytics?top_n=5"
@@ -171,6 +171,24 @@ Once running, interactive API documentation is accessible at http://localhost:80
     "top_k": 3
   }'
   ```
+
+## Testing
+The test suite is fully mocked (no PostgreSQL / Ollama / arXiv connectivity required) and always runs inside Docker via the Makefile:
+
+```bash
+make test        # build the test image and run the whole suite in a container
+make coverage    # same, with a line-by-line coverage report
+make audit       # security-scan requirements.txt with pip-audit (in Docker)
+make help        # list all available commands
+```
+
+What is covered:
+- **Parser**: field mapping, skipping rules, deduplication, text sanitization, XXE protection (defusedxml).
+- **Fetcher**: request parameters, chrome impersonation, throttling, 429 exponential backoff.
+- **Embedding / RAG services**: prompt construction, retrieval parameters, relevance scoring, fallbacks, error propagation.
+- **Schemas**: request validation bounds (question length, `top_k`, `top_n`).
+- **CLI**: batch pagination math, early stop, embedding wiring, engine disposal, wipe confirmation.
+- **API**: endpoint contracts (`/api/v1/analytics`, `/api/v1/ask`), validation errors (422), service errors (503/500).
 
 ## Maintenance & Troubleshooting
 - **Database Connection Retries**: The ingestion service incorporates retry mechanisms with exponential backoff to handle PostgreSQL and Ollama startup delays smoothly.

@@ -1,0 +1,19 @@
+# Hermetic test runner: executes the fully-mocked pytest suite inside a
+# container. No db / ollama / arXiv services are required — the environment
+# variables below are placeholders consumed only by Settings at import time.
+services:
+  test:
+    build:
+      context: .
+      target: test
+    container_name: arxiv_test
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: arxiv_db
+      OLLAMA_BASE_URL: http://localhost:11434/v1
+      EMBEDDING_MODEL: nomic-embed-text
+      LLM_MODEL: qwen3.5:4b
+    command: pytest -v

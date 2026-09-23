@@ -6,7 +6,8 @@ services:
     env_file: .env
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -e POSTGRES_PASSWORD=$${POSTGRES_PASSWORD} -h localhost"], interval: 5s, retries: 10 }
     ports:
-      - "5432:5432"
+      # Bound to loopback so PostgreSQL is not exposed to external interfaces
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
 
@@ -15,7 +16,8 @@ services:
     container_name: arxiv_ollama
     restart: unless-stopped
     ports:
-      - "11435:11434"
+      # Bound to loopback so Ollama is not exposed to external interfaces
+      - "127.0.0.1:11435:11434"
     volumes:
       - ollama_data:/root/.ollama
       - ./scripts/init-ollama.sh:/init-ollama.sh

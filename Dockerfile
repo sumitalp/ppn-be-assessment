@@ -57,10 +57,7 @@ USER appuser
 # Stage 3: Ingestion CLI Target Stage
 # =========================================================
 FROM runtime-base AS ingestion
-
-# Standard JSON array form for ENTRYPOINT to correctly forward CLI arguments
-# ENTRYPOINT ["python", "-u", "-m", "app.cli"]
-CMD ["sh", "-c", "until nc -z db 5432; do echo 'Waiting for Postgres...'; sleep 2; done; alembic upgrade head && python -m app.cli fetch --start 0 --max-results 50 --total 1000"]
+CMD ["sh", "-c", "alembic upgrade head && python -m app.cli fetch --start 0 --max-results 50 --total 1000"]
 
 
 # =========================================================
@@ -71,3 +68,18 @@ FROM runtime-base AS api
 EXPOSE 8000
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+
+# =========================================================
+# Stage 5: Test Target Stage (pytest inside the container)
+# =========================================================
+FROM runtime-base AS test
+
+# Dev/test dependencies are installed as root into the shared venv,
+# then we drop back to the unprivileged user for execution.
+USER root
+COPY requirements-dev.txt .
+RUN /opt/venv/bin/pip install --no-cache-dir -r requirements-dev.txt
+USER appuser
+
+CMD ["pytest", "-v"]
