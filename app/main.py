@@ -55,7 +55,7 @@ async def get_visualization_metrics(
     }
 
 @app.post(
-    "/ask",
+    "/api/v1/ask",
     response_model=AskQuestionResponse,
     status_code=status.HTTP_200_OK,
     summary="Ask natural-language questions grounded on paper abstracts"

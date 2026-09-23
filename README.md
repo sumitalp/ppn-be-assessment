@@ -25,7 +25,7 @@ An end-to-end asynchronous Python pipeline built with **FastAPI**, **SQLAlchemy 
 +-----------+---------------------------------+-----------+
 |              FastAPI Web Application                    |
 | - GET  /api/v1/analytics                  |
-| - POST /ask                                             |
+| - POST /api/v1/ask                                             |
 +---------------------------------------------------------+
 ```
 
@@ -33,100 +33,93 @@ An end-to-end asynchronous Python pipeline built with **FastAPI**, **SQLAlchemy 
 
 ## Features
 
-- **Async Fetching & Parsing**: Parallelized HTTP fetching (httpx) coupled with secure XML parsing via defusedxml to protect against XXE and DoS vectors.
-- **Combined Ingestion & Embedding**: Seamless CLI workflow that fetches, parses, vectorizes abstracts using local Ollama (nomic-embed-text), and performs bulk upserts (ON CONFLICT DO UPDATE) into PostgreSQL.
-- **Grounded RAG Pipeline (/ask)**: Cosine similarity vector search over pgvector embeddings passed into a local LLM (qwen3.5:4b) to produce citation-backed, grounded responses. Honest fallback handling when no relevant context matches the query threshold.
-- **Aggregated Visualization API**: Real-time analytical aggregations computed directly in PostgreSQL (no raw source recomputation) exposed via RESTful FastAPI endpoints.
-- **Dockerized Infrastructure**: Fully containerized setup featuring PostgreSQL with pgvector and a auto-provisioning Ollama service.
+- **Robust Ingestion Pipeline**: Fetching via curl_cffi (impersonating browser signatures to bypass 406 Not Acceptable blocks) with rate-limiting, exponential backoff, and secure parsing using defusedxml.
+- **Combined Ingestion & Embedding**: Single-stage workflow that fetches arXiv papers, generates 768-dimensional vector embeddings via Ollama (nomic-embed-text), and performs bulk upserts into PostgreSQL.
+- **Grounded RAG Pipeline (/api/v1/ask)**: Cosine similarity vector search over pgvector embeddings passed into a local LLM (qwen3.5:4b) to generate grounded, citation-backed responses with strict fallback handling.
+- **Aggregated Analytics API**: PostgreSQL-native SQL analytical aggregations exposed via FastAPI endpoints for real-time visualization.
+- **Dockerized Infrastructure**: Complete multi-service setup (db, ollama, api, ingestion) with automated startup checks, health dependency handling, and model provisioning.
 
 ---
 
 ## Project Structure
 
 ```text
-.
+ppln-be-assessment/
+├── alembic/                 # Database schema migrations
 ├── app/
-│   ├── cli.py          # Click command-line entrypoint
-│   ├── core/           # config.py, db.py - Environment and database configuration
-│   ├── domain/         # models.py, interface.py - Pydantic and Protocols 
-│   ├── ingestion/      # arxiv_fetcher.py, arxiv_parser.py - Ingestion services
-│   ├── repositories/   # arxiv_repository.py  - Repositories
-│   └── schemas/        # All DTO's relies here
-├── docker-compose.yml  # Docker setup for PostgreSQL with pgvector extension
-├── requirements.txt    # Python dependencies
-└── README.md
+│   ├── core/
+│   │   ├── config.py        # Pydantic Settings & environment config
+│   │   └── db.py            # Async SQLAlchemy engine & session factory
+│   ├── domain/
+│   │   ├── interfaces.py    # Abstractions & protocols
+│   │   └── models.py        # SQLAlchemy ORM models (Paper, Vector Vector(768))
+│   ├── ingestion/
+│   │   ├── arxiv_fetcher.py # Rate-limited fetcher (curl_cffi + exponential backoff)
+│   │   └── arxiv_parser.py  # Secure Atom XML parser (defusedxml)
+│   ├── repositories/        # Database repository layer (vector search & aggregations)
+│   ├── schemas/             # Pydantic DTOs for request/response payloads
+│   ├── services/
+│   │   ├── embedding.py     # Local Ollama vector generation service
+│   │   └── rag_service.py   # Grounded RAG QA logic
+│   ├── cli.py               # Click CLI entrypoint for combined ingestion
+│   └── main.py              # FastAPI application server entrypoint
+├── scripts/
+│   └── init-ollama.sh       # Ollama initialization and model pulling script
+├── .dockerignore
+├── .env
+├── .env.example             # Example environment variables template
+├── Dockerfile               # Multi-stage Docker build
+└── docker-compose.yml       # Container orchestration
+
 ```
 
 ## Prerequisites
 Ensure you have the following installed on your host machine:
-Python 3.11+
-Docker & Docker Compose
-pip and virtualenv
+- Docker and Docker Compose
+- Python 3.11+ (for host-based development)
 
 ## Getting Started
-1. Clone the Repository
-git clone <your-repository-url>
-cd <repository-directory>
+1. Environment Configuration
+Clone the repository and prepare your environment file:
+```bash
+cp .env.example .env
+```
 
-2. Set Up Python Virtual Environment
+Ensure your .env contains the required configuration defaults:
+```bash
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=postgres
+POSTGRES_HOST=db
+POSTGRES_PORT=5432
+POSTGRES_DB=arxiv_db
 
-- Create virtual environment
+OLLAMA_BASE_URL=http://ollama:11434/v1
+EMBEDDING_MODEL=nomic-embed-text
+LLM_MODEL=qwen3.5:4b
+```
+
+2. Launch Services with Docker Compose
+Start all containerized services (db, ollama, api, ingestion):
+
 ```bash 
-python -m venv venv
+docker compose up --build -d
 ```
+During initialization:
+  - db provisions PostgreSQL with the pgvector extension.
+  - ollama starts and runs scripts/init-ollama.sh to pull nomic-embed-text and qwen3.5:4b.
+  - ingestion waits for db and ollama readiness, runs Alembic migrations (alembic upgrade head), and executes the pipeline.
+  - api starts the FastAPI server on port 8000.
 
-- Activate virtual environment
-- On Linux/macOS:
+Monitor service logs to confirm initialization:
 ```bash
-source venv/bin/activate
+docker compose logs -f
 ```
-- On Windows:
+
+## Manual Ingestion CLI Execution
+To run custom ingestion batches manually via Docker or host CLI:
+
 ```bash
-venv\Scripts\activate
-```
-
-- Install dependencies
-```bash
-pip install -r requirements.txt
-```
-
-3. Start PostgreSQL Database
-Launch the pgvector container in detached mode:
-```bash
-docker compose up -d db
-```
-
-To verify the database container is running and healthy:
-```bash 
-docker ps
-```
-
-## Database Migrations (Alembic)
-Database schemas are managed using Alembic. Run migrations to set up the database tables and pgvector extension before executing ingestion jobs.
-
-### Apply Migrations (First-Time Setup)
-To upgrade your database to the latest schema version:
-```bash
-alembic upgrade head
-```
-
-### Creating New Migrations
-If you make modifications to SQLAlchemy models inside app/domain/models.py, generate a new migration revision:
-```bash
-alembic revision --autogenerate -m "describe_your_changes"
-```
-
-### Rollback Migrations
-To revert the last applied migration step:
-```bash
-alembic downgrade -1
-```
-
-## Usage
-Run the ingestion CLI directly from your host environment:
-Fetch and Ingest Papers
-```bash
-python -m app.cli fetch --start 0 --max-results 100 --total 1000
+docker compose run --rm ingestion python -m app.cli fetch --query "cat:cs.AI OR cat:cs.LG" --start 0 --max-results 50 --total 200
 ```
 
 ## CLI Options:
@@ -139,44 +132,16 @@ python -m app.cli fetch --start 0 --max-results 100 --total 1000
 | --total | 1000 | Target total number of papers to ingest |
 
 
-### Examples
-Fetch 50 Computer Vision papers:
-```bash
-python -m app.cli fetch --query "cat:cs.CV" --start 0 --max-results 25 --total 50
-```
-
-## Environment Variables
-Override database defaults by setting environment variables in your shell or .env file:
-
-| Variable |	Default (Host Run) |	Description |
-| :-- | :-- | :-- |
-| POSTGRES_USER	| postgres	| Database user |
-|POSTGRES_PASSWORD|	postgres|	Database password|
-|POSTGRES_HOST|	127.0.0.1|	Database host|
-|POSTGRES_PORT|	5432|	Database port|
-|POSTGRES_DB|	arxiv_db|	Target database name|
-
-
-### Example:
-```bash 
-POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=5432 python -m app.cli fetch --total 100
-```
-
-## Launch Visualization API
-Start the FastAPI server locally using uvicorn:
-```bash
-uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-```
-
-- Interactive API Documentation (Swagger UI): Access http://127.0.0.1:8000/docs
-- Analytics Endpoint: GET /api/v1/analytics
-
-### Example Analytics Request:
-```bash
-curl -X GET "[http://127.0.0.1:8000/api/v1/analytics?top_n=5](http://127.0.0.1:8000/api/v1/analytics?top_n=5)"
-```
-
-### Example Response:
+## API Reference
+Once running, interactive API documentation is accessible at http://localhost:8000/docs.
+1. Analytics & Visualizations
+  - Endpoint: GET /api/v1/visualization/analytics
+  - Query Params: top_n (integer, default=10)
+  - Description: Returns database-level aggregations (top categories, publications over time, author statistics) directly computed in PostgreSQL. 
+  ```bash
+  curl -X GET "http://localhost:8000/api/v1/visualization/analytics?top_n=5"
+  ```
+  Example Response:
 ```json
 {
   "papers_by_category_over_time": [
@@ -193,3 +158,21 @@ curl -X GET "[http://127.0.0.1:8000/api/v1/analytics?top_n=5](http://127.0.0.1:8
   "avg_authors_per_paper": 3.42
 }
 ```
+
+2. RAG Natural Language Query
+  - Endpoint: POST /api/v1/ask
+  - Payload: {"question": "string", "top_k": 5}
+  - Description: Executes vector similarity retrieval against pgvector embeddings and constructs a grounded response using local LLM inference.
+  ```bash
+  curl -X POST "http://localhost:8000/api/v1/ask" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "question": "What advances have been made in attention mechanisms?",
+    "top_k": 3
+  }'
+  ```
+
+## Maintenance & Troubleshooting
+- **Database Connection Retries**: The ingestion service incorporates retry mechanisms with exponential backoff to handle PostgreSQL and Ollama startup delays smoothly.
+- **Rate Limit (HTTP 429)**: RateLimitedArxivFetcher automatically backs off when arXiv throttles connections. If heavily throttled, increase the delay_seconds parameter or wait a few minutes before re-running ingestion.
+- **Model Storage**: Ollama models are cached in the persistent Docker volume ollama_data to prevent re-downloading on container restarts.
