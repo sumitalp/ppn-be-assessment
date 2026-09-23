@@ -1,9 +1,20 @@
-from typing import List, Optional
 from pydantic import BaseModel, Field
 
+
 class AskQuestionRequest(BaseModel):
-    question: str = Field(..., min_length=3, max_length=2000, description="Natural language question about research papers")
-    top_k: Optional[int] = Field(default=5, ge=1, le=20, description="Maximum number of context papers to retrieve")
+    question: str = Field(
+        ...,
+        min_length=3,
+        max_length=2000,
+        description="Natural language question about research papers",
+    )
+    top_k: int | None = Field(
+        default=5,
+        ge=1,
+        le=20,
+        description="Maximum number of context papers to retrieve",
+    )
+
 
 class SourcePaperDTO(BaseModel):
     arxiv_id: str
@@ -11,6 +22,7 @@ class SourcePaperDTO(BaseModel):
     primary_category: str
     relevance_score: float
 
+
 class AskQuestionResponse(BaseModel):
     answer: str
-    sources: List[SourcePaperDTO]
+    sources: list[SourcePaperDTO]

@@ -1,4 +1,5 @@
 """API tests for app.main (FastAPI) — repository & RAG service fully mocked."""
+
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -41,7 +42,9 @@ class TestAnalyticsEndpoint:
         assert response.status_code == 422
 
     async def test_database_error_maps_to_503(self, client, mock_repo):
-        mock_repo.get_top_categories.side_effect = SQLAlchemyError("connection reset by peer")
+        mock_repo.get_top_categories.side_effect = SQLAlchemyError(
+            "connection reset by peer"
+        )
 
         response = await client.get("/api/v1/analytics")
 
@@ -87,9 +90,7 @@ class TestAskEndpoint:
         assert response.status_code == 422
 
     async def test_oversized_question_is_rejected(self, client):
-        response = await client.post(
-            "/api/v1/ask", json={"question": "a" * 2001}
-        )
+        response = await client.post("/api/v1/ask", json={"question": "a" * 2001})
         assert response.status_code == 422
 
     @pytest.mark.parametrize("top_k", [0, 21])

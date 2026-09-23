@@ -1,4 +1,5 @@
 """Central logging configuration shared by the API and the CLI entry points."""
+
 import logging
 import sys
 
@@ -16,5 +17,4 @@ def setup_logging(level: str = "INFO") -> None:
         format=LOG_FORMAT,
         stream=sys.stdout,
     )
-    # httpx logs every request at INFO, which is noisy next to our own output
     logging.getLogger("httpx").setLevel(logging.WARNING)

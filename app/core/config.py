@@ -1,6 +1,7 @@
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+
 class Settings(BaseSettings):
     DB_USER: str = Field(validation_alias="POSTGRES_USER", default="postgres")
     DB_PASSWORD: str = Field(validation_alias="POSTGRES_PASSWORD", default="postgres")
@@ -18,13 +19,12 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = Field(default="INFO")
 
     model_config = SettingsConfigDict(
-        env_file=".env", 
-        env_file_encoding="utf-8",
-        extra="ignore"
+        env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
 
     @property
     def DATABASE_URL(self) -> str:
         return f"postgresql+asyncpg://{self.DB_USER}:{self.DB_PASSWORD}@{self.DB_HOST}:{self.DB_PORT}/{self.DB_NAME}"
+
 
 settings = Settings()

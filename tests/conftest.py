@@ -10,8 +10,9 @@ docker-ignored).
 Every test in this suite is fully mocked: no PostgreSQL, Ollama, or arXiv
 connectivity is ever required.
 """
+
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -37,6 +38,7 @@ from app.schemas import PaperDTO
 @pytest.fixture
 def make_atom_entry():
     """Builds a single <entry> XML block; pass None to omit an element."""
+
     def _make(
         entry_id="http://arxiv.org/abs/2101.00001v1",
         title="A Great Paper",
@@ -79,6 +81,7 @@ def make_atom_entry():
 @pytest.fixture
 def wrap_feed():
     """Wraps entry XML blocks into a namespaced arXiv Atom <feed> document."""
+
     def _wrap(entries_xml: str) -> str:
         return (
             '<?xml version="1.0" encoding="UTF-8"?>'
@@ -106,8 +109,8 @@ def make_paper_dto():
             arxiv_id="2101.00001v1",
             title="Attention Is All You Need",
             summary="We propose the Transformer architecture.",
-            published_at=datetime(2021, 1, 1, tzinfo=timezone.utc),
-            updated_at=datetime(2021, 1, 2, tzinfo=timezone.utc),
+            published_at=datetime(2021, 1, 1, tzinfo=UTC),
+            updated_at=datetime(2021, 1, 2, tzinfo=UTC),
             primary_category="cs.AI",
             categories=["cs.AI", "cs.LG"],
             authors=["Alice", "Bob"],
@@ -127,7 +130,7 @@ def make_paper_row(**overrides):
         arxiv_id="2101.00001v1",
         title="Attention Is All You Need",
         summary="We propose the Transformer architecture.",
-        published_at=datetime(2021, 1, 1, tzinfo=timezone.utc),
+        published_at=datetime(2021, 1, 1, tzinfo=UTC),
         primary_category="cs.AI",
     )
     attrs.update(overrides)
@@ -178,4 +181,3 @@ async def client(mock_repo, monkeypatch):
     async with AsyncClient(transport=transport, base_url="http://testserver") as ac:
         yield ac
     main_module.app.dependency_overrides.clear()
-

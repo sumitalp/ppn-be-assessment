@@ -1,5 +1,6 @@
 """Unit tests for the Pydantic DTOs in app.schemas."""
-from datetime import datetime, timezone
+
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -69,9 +70,7 @@ class TestVisualizationMetricsResponse:
                 {"category": "cs.AI", "year": 2024, "paper_count": 4}
             ],
             top_categories=[{"category": "cs.AI", "paper_count": 9}],
-            top_authors=[
-                {"author_id": 1, "author_name": "Alice", "paper_count": 3}
-            ],
+            top_authors=[{"author_id": 1, "author_name": "Alice", "paper_count": 3}],
             avg_authors_per_paper=3.46,
         )
         data = payload.model_dump()
@@ -85,8 +84,8 @@ class TestPaperDTO:
             arxiv_id="2101.00001v1",
             title="Title",
             summary="Summary",
-            published_at=datetime(2021, 1, 1, tzinfo=timezone.utc),
-            updated_at=datetime(2021, 1, 2, tzinfo=timezone.utc),
+            published_at=datetime(2021, 1, 1, tzinfo=UTC),
+            updated_at=datetime(2021, 1, 2, tzinfo=UTC),
             primary_category="cs.AI",
             categories=["cs.AI"],
             authors=["Alice"],

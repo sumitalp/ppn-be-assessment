@@ -1,6 +1,3 @@
-from app.schemas.paper_dto import PaperDTO
-from app.schemas.analytical_dto import (
-    CategoryTimeTrendDTO, TopCategoryDTO, 
-    TopAuthorDTO, VisualizationMetricsResponse
-)
-from app.schemas.qa_dto import AskQuestionRequest, AskQuestionResponse, SourcePaperDTO
+from app.schemas import analytical_dto, paper_dto, qa_dto
+
+__all__ = ["analytical_dto", "paper_dto", "qa_dto"]

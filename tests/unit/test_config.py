@@ -1,4 +1,5 @@
 """Unit tests for app.core.config.Settings."""
+
 import pytest
 from pydantic import ValidationError
 

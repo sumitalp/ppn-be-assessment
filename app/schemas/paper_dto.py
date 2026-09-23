@@ -1,6 +1,7 @@
 from datetime import datetime
-from typing import List, Optional
+
 from pydantic import BaseModel, ConfigDict
+
 
 class PaperDTO(BaseModel):
     arxiv_id: str
@@ -9,10 +10,10 @@ class PaperDTO(BaseModel):
     published_at: datetime
     updated_at: datetime
     primary_category: str
-    categories: List[str]
-    authors: List[str]
-    doi: Optional[str] = None
-    journal_ref: Optional[str] = None
-    embedding: Optional[List[float]] = None
+    categories: list[str]
+    authors: list[str]
+    doi: str | None = None
+    journal_ref: str | None = None
+    embedding: list[float] | None = None
 
     model_config = ConfigDict(from_attributes=True)
