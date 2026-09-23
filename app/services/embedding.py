@@ -1,6 +1,10 @@
+import logging
 from typing import List
 from openai import AsyncOpenAI
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
 
 class EmbeddingService:
     def __init__(self):
@@ -17,6 +21,7 @@ class EmbeddingService:
             return []
 
         cleaned_text = text.replace("\n", " ").strip()
+        logger.debug("Generating embedding for %d chars (model=%s).", len(cleaned_text), self.model)
         response = await self.client.embeddings.create(
             input=cleaned_text,
             model=self.model

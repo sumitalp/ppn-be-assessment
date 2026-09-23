@@ -1,5 +1,6 @@
 """API tests for app.main (FastAPI) — repository & RAG service fully mocked."""
 import pytest
+from sqlalchemy.exc import SQLAlchemyError
 
 
 @pytest.mark.usefixtures("mock_repo")
@@ -38,6 +39,14 @@ class TestAnalyticsEndpoint:
     async def test_top_n_out_of_range_is_rejected(self, client, top_n):
         response = await client.get(f"/api/v1/analytics?top_n={top_n}")
         assert response.status_code == 422
+
+    async def test_database_error_maps_to_503(self, client, mock_repo):
+        mock_repo.get_top_categories.side_effect = SQLAlchemyError("connection reset by peer")
+
+        response = await client.get("/api/v1/analytics")
+
+        assert response.status_code == 503
+        assert "Database is unavailable" in response.json()["detail"]
 
 
 class TestAskEndpoint:

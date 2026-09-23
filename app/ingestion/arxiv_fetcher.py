@@ -36,6 +36,8 @@ class RateLimitedArxivFetcher(ArxivFetcherProtocol):
         while True:
             await self._throttle()
             
+            logger.debug("GET %s (start=%d, max_results=%d)", self.BASE_URL, start, max_results)
+
             async with AsyncSession(impersonate="chrome120") as session:
                 response = await session.get(self.BASE_URL, params=params, timeout=30.0)
                 
@@ -43,6 +45,7 @@ class RateLimitedArxivFetcher(ArxivFetcherProtocol):
                 if response.status_code == 429:
                     retries += 1
                     if retries > self.max_retries:
+                        logger.error("arXiv rate limit persisted beyond %d retries — giving up.", self.max_retries)
                         response.raise_for_status()
                     
                     logger.warning(f"[Warning] HTTP 429 Rate limited by arXiv. Backing off for {backoff_delay:.1f}s (Attempt {retries}/{self.max_retries})...")
@@ -51,6 +54,8 @@ class RateLimitedArxivFetcher(ArxivFetcherProtocol):
                     continue
 
                 if response.status_code != 200:
+                    logger.error("arXiv returned HTTP %d (start=%d, max_results=%d).", response.status_code, start, max_results)
                     response.raise_for_status()
 
+                logger.debug("Fetched %d bytes from arXiv.", len(response.text))
                 return response.text

@@ -96,6 +96,9 @@ POSTGRES_DB=arxiv_db
 OLLAMA_BASE_URL=http://ollama:11434/v1
 EMBEDDING_MODEL=nomic-embed-text
 LLM_MODEL=qwen3.5:4b
+
+# Logging verbosity for the API and the ingestion CLI
+LOG_LEVEL=INFO
 ```
 
 2. Launch Services with Docker Compose

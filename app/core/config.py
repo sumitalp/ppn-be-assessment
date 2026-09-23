@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL: str
     LLM_MODEL: str
 
+    # Logging
+    LOG_LEVEL: str = Field(default="INFO")
+
     model_config = SettingsConfigDict(
         env_file=".env", 
         env_file_encoding="utf-8",

@@ -1,9 +1,14 @@
 # app/services/rag_service.py
+import logging
+import time
 from typing import Dict, Any, List
 from openai import AsyncOpenAI
 from app.repositories.arxiv_repository import AsyncPostgresRepository
 from app.services.embedding import EmbeddingService
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
 
 class RAGService:
     def __init__(self, repo: AsyncPostgresRepository):
@@ -22,6 +27,8 @@ class RAGService:
                 "sources": []
             }
 
+        logger.info("Processing question (%d chars, top_k=%d).", len(question), top_k)
+
         # 1. Generate local query embedding via Ollama
         query_vector = await self.embedding_service.generate_embedding(question)
 
@@ -32,8 +39,11 @@ class RAGService:
             distance_threshold=0.60
         )
 
+        logger.info("Vector search returned %d matching papers.", len(matches))
+
         # 3. Honest fallback for out-of-domain / weak matches
         if not matches:
+            logger.info("No papers above the relevance threshold — returning grounded fallback.")
             return {
                 "answer": "I could not find any papers in the dataset relevant enough to accurately answer your question.",
                 "sources": []
@@ -72,6 +82,8 @@ class RAGService:
         user_prompt = f"Context:\n{context_str}\n\nQuestion: {question}"
 
         # 5. Local LLM Completion via Ollama
+        logger.debug("Calling LLM %s with a %d-char context.", self.llm_model, len(user_prompt))
+        started = time.perf_counter()
         completion = await self.llm_client.chat.completions.create(
             model=self.llm_model,
             temperature=0.1,
@@ -80,6 +92,7 @@ class RAGService:
                 {"role": "user", "content": user_prompt}
             ]
         )
+        logger.info("LLM completion finished in %.2fs.", time.perf_counter() - started)
 
         answer_text = completion.choices[0].message.content
 

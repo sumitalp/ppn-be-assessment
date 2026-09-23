@@ -1,11 +1,16 @@
+import logging
 from typing import List, Tuple
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete, func, extract, desc
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.domain.models import Paper, Author, Category, paper_authors, paper_categories
 from app.schemas import PaperDTO
 from app.domain.interfaces import StorageRepositoryProtocol
+
+logger = logging.getLogger(__name__)
+
 
 class AsyncPostgresRepository(StorageRepositoryProtocol):
     def __init__(self, session: AsyncSession):
@@ -13,80 +18,92 @@ class AsyncPostgresRepository(StorageRepositoryProtocol):
 
     async def wipe_all(self) -> None:
         """Cascades deletion across core entities, junction tables, and embeddings."""
-        await self.session.execute(delete(Paper))
-        await self.session.execute(delete(Author))
-        await self.session.execute(delete(Category))
-        await self.session.commit()
+        try:
+            await self.session.execute(delete(Paper))
+            await self.session.execute(delete(Author))
+            await self.session.execute(delete(Category))
+            await self.session.commit()
+            logger.info("Database wipe committed.")
+        except SQLAlchemyError:
+            await self.session.rollback()
+            logger.exception("wipe_all failed — transaction rolled back.")
+            raise
 
     async def save_batch(self, papers: List[PaperDTO]) -> int:
         """Upserts records safely using set-based operations to eliminate N+1 queries."""
         if not papers:
             return 0
 
-        # 1. Deduplicate & Bulk Upsert Authors
-        all_author_names = list({name for dto in papers for name in dto.authors})
-        if all_author_names:
-            author_stmt = pg_insert(Author).values(
-                [{"name": name} for name in all_author_names]
-            ).on_conflict_do_nothing(index_elements=['name'])
-            await self.session.execute(author_stmt)
+        try:
+            # 1. Deduplicate & Bulk Upsert Authors
+            all_author_names = list({name for dto in papers for name in dto.authors})
+            if all_author_names:
+                author_stmt = pg_insert(Author).values(
+                    [{"name": name} for name in all_author_names]
+                ).on_conflict_do_nothing(index_elements=['name'])
+                await self.session.execute(author_stmt)
 
-        # 2. Deduplicate & Bulk Upsert Categories
-        all_cat_codes = list({code for dto in papers for code in dto.categories})
-        if all_cat_codes:
-            cat_stmt = pg_insert(Category).values(
-                [{"code": code} for code in all_cat_codes]
-            ).on_conflict_do_nothing(index_elements=['code'])
-            await self.session.execute(cat_stmt)
+            # 2. Deduplicate & Bulk Upsert Categories
+            all_cat_codes = list({code for dto in papers for code in dto.categories})
+            if all_cat_codes:
+                cat_stmt = pg_insert(Category).values(
+                    [{"code": code} for code in all_cat_codes]
+                ).on_conflict_do_nothing(index_elements=['code'])
+                await self.session.execute(cat_stmt)
 
-        # Fetch persisted Authors & Categories map in 2 batch queries
-        author_res = await self.session.execute(
-            select(Author).where(Author.name.in_(all_author_names))
-        )
-        author_map = {a.name: a for a in author_res.scalars().all()}
-
-        cat_res = await self.session.execute(
-            select(Category).where(Category.code.in_(all_cat_codes))
-        )
-        cat_map = {c.code: c for c in cat_res.scalars().all()}
-
-        # 3. Process Papers and Junction Links
-        for dto in papers:
-            stmt = pg_insert(Paper).values(
-                arxiv_id=dto.arxiv_id,
-                title=dto.title,
-                summary=dto.summary,
-                published_at=dto.published_at,
-                updated_at=dto.updated_at,
-                primary_category=dto.primary_category,
-                doi=dto.doi,
-                journal_ref=dto.journal_ref,
-                embedding=dto.embedding
-            ).on_conflict_do_update(
-                index_elements=['arxiv_id'],
-                set_={
-                    'title': dto.title,
-                    'summary': dto.summary,
-                    'updated_at': dto.updated_at,
-                    'primary_category': dto.primary_category,
-                    'doi': dto.doi,
-                    'journal_ref': dto.journal_ref,
-                    'embedding': dto.embedding
-                }
+            # Fetch persisted Authors & Categories map in 2 batch queries
+            author_res = await self.session.execute(
+                select(Author).where(Author.name.in_(all_author_names))
             )
-            await self.session.execute(stmt)
+            author_map = {a.name: a for a in author_res.scalars().all()}
 
-            # Re-fetch paper ORM object to manage relationship associations safely
-            result = await self.session.execute(
-                select(Paper).where(Paper.arxiv_id == dto.arxiv_id)
+            cat_res = await self.session.execute(
+                select(Category).where(Category.code.in_(all_cat_codes))
             )
-            paper_obj = result.scalar_one()
+            cat_map = {c.code: c for c in cat_res.scalars().all()}
 
-            paper_obj.authors = [author_map[name] for name in dto.authors if name in author_map]
-            paper_obj.categories = [cat_map[code] for code in dto.categories if code in cat_map]
+            # 3. Process Papers and Junction Links
+            for dto in papers:
+                stmt = pg_insert(Paper).values(
+                    arxiv_id=dto.arxiv_id,
+                    title=dto.title,
+                    summary=dto.summary,
+                    published_at=dto.published_at,
+                    updated_at=dto.updated_at,
+                    primary_category=dto.primary_category,
+                    doi=dto.doi,
+                    journal_ref=dto.journal_ref,
+                    embedding=dto.embedding
+                ).on_conflict_do_update(
+                    index_elements=['arxiv_id'],
+                    set_={
+                        'title': dto.title,
+                        'summary': dto.summary,
+                        'updated_at': dto.updated_at,
+                        'primary_category': dto.primary_category,
+                        'doi': dto.doi,
+                        'journal_ref': dto.journal_ref,
+                        'embedding': dto.embedding
+                    }
+                )
+                await self.session.execute(stmt)
 
-        await self.session.commit()
-        return len(papers)
+                # Re-fetch paper ORM object to manage relationship associations safely
+                result = await self.session.execute(
+                    select(Paper).where(Paper.arxiv_id == dto.arxiv_id)
+                )
+                paper_obj = result.scalar_one()
+
+                paper_obj.authors = [author_map[name] for name in dto.authors if name in author_map]
+                paper_obj.categories = [cat_map[code] for code in dto.categories if code in cat_map]
+
+            await self.session.commit()
+            logger.debug("Committed batch of %d papers.", len(papers))
+            return len(papers)
+        except SQLAlchemyError:
+            await self.session.rollback()
+            logger.exception("save_batch failed for %d papers — transaction rolled back.", len(papers))
+            raise
 
     async def get_papers_by_category_over_time(self) -> List[dict]:
         """Aggregate paper count by primary category per year."""

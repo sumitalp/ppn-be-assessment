@@ -40,3 +40,21 @@ class TestRequiredOllamaSettings:
         s = Settings(_env_file=None)
         assert s.OLLAMA_BASE_URL == "http://ollama:11434/v1"
         assert s.LLM_MODEL == "qwen3.5:4b"
+
+
+class TestLogLevel:
+    def test_defaults_to_info(self):
+        s = Settings(
+            _env_file=None,
+            OLLAMA_BASE_URL="http://ollama:11434/v1",
+            EMBEDDING_MODEL="nomic-embed-text",
+            LLM_MODEL="qwen3.5:4b",
+        )
+        assert s.LOG_LEVEL == "INFO"
+
+    def test_is_configurable_from_environment(self, monkeypatch):
+        monkeypatch.setenv("LOG_LEVEL", "debug")
+
+        s = Settings(_env_file=None)
+
+        assert s.LOG_LEVEL == "debug"
