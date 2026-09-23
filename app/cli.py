@@ -1,12 +1,33 @@
 import asyncio
 import click
-from sqlalchemy import select
+import httpx
+from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
+from sqlalchemy.exc import OperationalError
+from app.core.config import settings
 from app.core.db import init_db, AsyncSessionLocal, engine
 from app.domain.models import Paper
 from app.ingestion.arxiv_fetcher import RateLimitedArxivFetcher
 from app.ingestion.arxiv_parser import ArxivXmlParser
 from app.repositories.arxiv_repository import AsyncPostgresRepository
 from app.services.embedding import EmbeddingService
+
+
+# Retry database connections up to 10 times with exponential delay (2s, 4s, 8s...)
+@retry(
+    stop=stop_after_attempt(10),
+    wait=wait_exponential(multiplier=1, min=2, max=30),
+    retry=retry_if_exception_type((OperationalError, httpx.ConnectError, ConnectionRefusedError)),
+    before_sleep=lambda retry_state: click.echo(f"Waiting for services to become ready (Attempt {retry_state.attempt_number})...")
+)
+async def wait_for_services(session_factory, ollama_url: str):
+    # Test DB Connection
+    async with session_factory() as session:
+        await session.execute("SELECT 1")
+    
+    # Test Ollama Readiness
+    async with httpx.AsyncClient() as client:
+        res = await client.get(ollama_url.replace("/v1", "/api/tags"), timeout=5.0)
+        res.raise_for_status()
 
 @click.group()
 def cli():
@@ -28,6 +49,11 @@ def fetch(query: str, start: int, max_results: int, total: int):
 
         current_start = start
         fetched_count = 0
+
+        # Wait until DB and Ollama respond before starting execution
+        click.echo("Checking database and Ollama service availability...")
+        await wait_for_services(AsyncSessionLocal, settings.OLLAMA_BASE_URL)
+        click.echo("Services are up! Executing migrations and ingestion...")
 
         click.echo(f"[INFO] Initializing ingestion run. Target: {total} papers...")
 

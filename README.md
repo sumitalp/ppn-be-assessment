@@ -1,16 +1,43 @@
-# arXiv Data Ingestion Pipeline
+# arXiv Data Ingestion, Analytics & RAG Pipeline
 
-An asynchronous Python pipeline built with **SQLAlchemy 2.0**, **asyncpg**, and **Click** to fetch, parse, and persist research papers from the arXiv API into a **PostgreSQL (pgvector)** database.
+An end-to-end asynchronous Python pipeline built with **FastAPI**, **SQLAlchemy 2.0**, **Alembic**, **asyncpg**, **defusedxml**, **Ollama**, and **Click** to fetch, parse, embed, persist, analyze, and query arXiv research papers using a **PostgreSQL (pgvector)** database.
+
+---
+
+## Architecture Overview
+
+```text
+                                  +-----------------------+
+                                  |   arXiv Atom API      |
+                                  +-----------+-----------+
+                                              |
+                                              v (HTTP / defusedxml)
++-----------------------+         +-----------+-----------+
+|   Ollama Service      | <-----> |   Ingestion CLI       |
+|                       | (Embed) +-----------+-----------+
+| - nomic-embed-text    |                     |
+| - qwen3.5:4b          |                     v (SQLAlchemy / asyncpg)
++-----------+-----------+         +-----------+-----------+
+            |                     | PostgreSQL (pgvector) |
+            | (Generate RAG)      +-----------+-----------+
+            |                                 ^
+            v                                 | (SQL Aggregations / Similarity)
++-----------+---------------------------------+-----------+
+|              FastAPI Web Application                    |
+| - GET  /api/v1/analytics                  |
+| - POST /ask                                             |
++---------------------------------------------------------+
+```
 
 ---
 
 ## Features
 
-- **Async & Concurrent I/O**: Asynchronous data fetching using `httpx` and database operations using `asyncpg`.
-- **Rate Limiting**: Throttles requests to comply with arXiv API usage guidelines.
-- **Vector Search Ready**: Configured with `pgvector` for storing and querying paper embeddings.
-- **Robust CLI**: Command-line interface powered by `Click` for pagination and bulk fetching.
-- **Dockerized PostgreSQL**: Containerized database setup using Docker Compose.
+- **Async Fetching & Parsing**: Parallelized HTTP fetching (httpx) coupled with secure XML parsing via defusedxml to protect against XXE and DoS vectors.
+- **Combined Ingestion & Embedding**: Seamless CLI workflow that fetches, parses, vectorizes abstracts using local Ollama (nomic-embed-text), and performs bulk upserts (ON CONFLICT DO UPDATE) into PostgreSQL.
+- **Grounded RAG Pipeline (/ask)**: Cosine similarity vector search over pgvector embeddings passed into a local LLM (qwen3.5:4b) to produce citation-backed, grounded responses. Honest fallback handling when no relevant context matches the query threshold.
+- **Aggregated Visualization API**: Real-time analytical aggregations computed directly in PostgreSQL (no raw source recomputation) exposed via RESTful FastAPI endpoints.
+- **Dockerized Infrastructure**: Fully containerized setup featuring PostgreSQL with pgvector and a auto-provisioning Ollama service.
 
 ---
 
