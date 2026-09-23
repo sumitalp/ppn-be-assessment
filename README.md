@@ -104,6 +104,12 @@ Start all containerized services (db, ollama, api, ingestion):
 ```bash 
 docker compose up --build -d
 ```
+
+OR
+```bash
+make up
+```
+
 During initialization:
   - db provisions PostgreSQL with the pgvector extension.
   - ollama starts and runs scripts/init-ollama.sh to pull nomic-embed-text and qwen3.5:4b.
@@ -115,11 +121,21 @@ Monitor service logs to confirm initialization:
 docker compose logs -f
 ```
 
+OR
+```bash
+make logs
+```
+
 ## Manual Ingestion CLI Execution
 To run custom ingestion batches manually via Docker or host CLI:
 
 ```bash
 docker compose run --rm ingestion python -m app.cli fetch --query "cat:cs.AI OR cat:cs.LG" --start 0 --max-results 50 --total 200
+```
+
+OR
+```bash
+make ingest QUERY=cat:cs.AI START=0 MAX_RESULTS=100 TOTAL=2000
 ```
 
 ## CLI Options:
