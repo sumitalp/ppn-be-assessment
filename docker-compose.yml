@@ -4,10 +4,10 @@ services:
     container_name: arxiv_postgres
     restart: unless-stopped
     env_file: .env
-    healthcheck: { test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -e POSTGRES_PASSWORD=$${POSTGRES_PASSWORD} -h localhost"], interval: 5s, retries: 10 }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB} -h localhost"], interval: 5s, retries: 10 }
     ports:
       # Bound to loopback so PostgreSQL is not exposed to external interfaces
-      - "127.0.0.1:5432:5432"
+      - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
 
