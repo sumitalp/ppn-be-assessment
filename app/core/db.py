@@ -1,12 +1,16 @@
+import asyncio
 import logging
+from pathlib import Path
 
-from sqlalchemy import text
+from alembic.config import Config
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import DeclarativeBase
 
+from alembic import command
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+ALEMBIC_SCRIPT_DIR = Path(__file__).resolve().parents[2] / "alembic"
 
 engine = create_async_engine(settings.DATABASE_URL, echo=False, future=True)
 
@@ -19,15 +23,21 @@ AsyncSessionLocal = async_sessionmaker(
 )
 
 
-class Base(DeclarativeBase):
-    pass
+def _upgrade_to_head() -> None:
+    """
+    Apply every pending Alembic migration (equivalent to `alembic upgrade head`).
+    """
+    alembic_cfg = Config()
+    alembic_cfg.set_main_option("script_location", str(ALEMBIC_SCRIPT_DIR))
+    command.upgrade(alembic_cfg, "head")
 
 
 async def init_db():
-    async with engine.begin() as conn:
-        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
-        await conn.run_sync(Base.metadata.create_all)
-    logger.info("Database schema initialised (pgvector extension + tables).")
+    """
+    Initialise the database schema by running all migrations to head.
+    """
+    await asyncio.to_thread(_upgrade_to_head)
+    logger.info("Database schema initialised via Alembic.")
 
 
 async def get_db():
