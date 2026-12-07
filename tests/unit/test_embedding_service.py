@@ -41,8 +41,37 @@ class TestTextPreparation:
         await service.generate_embedding("  Title line\nSecond line\n ")
 
         openai_mock.create.assert_awaited_once_with(
-            input="Title line Second line", model=settings.EMBEDDING_MODEL
+            input="search_query: Title line Second line",
+            model=settings.EMBEDDING_MODEL,
         )
+
+    async def test_queries_carry_the_nomic_search_query_prefix(self, openai_mock):
+        openai_mock.create.return_value = _embed_response([0.5])
+        service = EmbeddingService()
+
+        await service.generate_embedding("What is attention?", kind="query")
+
+        assert openai_mock.create.await_args.kwargs["input"].startswith(
+            "search_query: "
+        )
+
+    async def test_documents_carry_the_nomic_search_document_prefix(self, openai_mock):
+        openai_mock.create.return_value = _embed_response([0.5])
+        service = EmbeddingService()
+
+        await service.generate_embedding("Title. Abstract.", kind="document")
+
+        assert openai_mock.create.await_args.kwargs["input"].startswith(
+            "search_document: "
+        )
+
+    async def test_invalid_kind_is_rejected(self, openai_mock):
+        service = EmbeddingService()
+
+        with pytest.raises(ValueError, match="kind"):
+            await service.generate_embedding("text", kind="paragraph")
+
+        openai_mock.create.assert_not_awaited()
 
     async def test_uses_configured_embedding_model(self, openai_mock):
         openai_mock.create.return_value = _embed_response([0.5])

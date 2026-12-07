@@ -74,16 +74,45 @@ class TestAskEndpoint:
         data = response.json()
         assert data["answer"].startswith("Self-attention")
         assert data["sources"][0]["arxiv_id"] == "2101.00001v1"
+        # Citation-verification fields (Q16) are part of the response contract.
+        assert data["citations_valid"] is True
+        assert data["invalid_citations"] == []
         mock_rag.answer_question.assert_awaited_once_with(
-            question="What is attention?", top_k=3
+            question="What is attention?", top_k=3, category=None, year=None
         )
 
     async def test_default_top_k_is_5(self, client, mock_rag):
         await client.post("/api/v1/ask", json={"question": "What is attention?"})
 
         mock_rag.answer_question.assert_awaited_once_with(
-            question="What is attention?", top_k=5
+            question="What is attention?", top_k=5, category=None, year=None
         )
+
+    async def test_category_and_year_filters_are_forwarded(self, client, mock_rag):
+        mock_rag.answer_question.return_value = {"answer": "ok", "sources": []}
+
+        response = await client.post(
+            "/api/v1/ask",
+            json={"question": "What is attention?", "category": "cs.AI", "year": 2021},
+        )
+
+        assert response.status_code == 200
+        mock_rag.answer_question.assert_awaited_once_with(
+            question="What is attention?", top_k=5, category="cs.AI", year=2021
+        )
+
+    async def test_oversized_category_is_rejected(self, client):
+        response = await client.post(
+            "/api/v1/ask", json={"question": "Question?", "category": "x" * 51}
+        )
+        assert response.status_code == 422
+
+    @pytest.mark.parametrize("year", [1900, 2101])
+    async def test_year_out_of_bounds_is_rejected(self, client, year):
+        response = await client.post(
+            "/api/v1/ask", json={"question": "Question?", "year": year}
+        )
+        assert response.status_code == 422
 
     async def test_short_question_is_rejected(self, client):
         response = await client.post("/api/v1/ask", json={"question": "ab"})

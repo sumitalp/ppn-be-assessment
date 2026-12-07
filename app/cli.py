@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 
 import click
@@ -18,7 +19,9 @@ from app.core.logging_config import setup_logging
 from app.ingestion.arxiv_fetcher import RateLimitedArxivFetcher
 from app.ingestion.arxiv_parser import ArxivXmlParser
 from app.repositories.arxiv_repository import AsyncPostgresRepository
+from app.services.citations import normalize_arxiv_id
 from app.services.embedding import EmbeddingService
+from app.services.retrieval_eval import evaluate_set
 
 logger = logging.getLogger(__name__)
 
@@ -103,8 +106,10 @@ def fetch(query: str, start: int, max_results: int, total: int):
                     )
                     for dto in papers:
                         combined_text = f"Title: {dto.title}. Abstract: {dto.summary}"
+                        # Corpus side of the nomic instruction pair (Q17):
+                        # documents must be embedded with search_document:.
                         dto.embedding = await embed_service.generate_embedding(
-                            combined_text
+                            combined_text, kind="document"
                         )
 
                     count = await repo.save_batch(papers)
@@ -153,6 +158,79 @@ def wipe():
                 await engine.dispose()
 
     asyncio.run(_wipe())
+
+
+@cli.command("evaluate-retrieval")
+@click.option(
+    "--golden-set",
+    "golden_set_path",
+    required=True,
+    type=click.Path(exists=True, dir_okay=False),
+    help="JSON file: [{question, relevant_arxiv_ids}, ...].",
+)
+@click.option("--top-k", default=5, type=int, help="Retrieval depth per question.")
+def evaluate_retrieval(golden_set_path: str, top_k: int):
+    """Measure retrieval quality (recall@k, precision@k, MRR) on a golden set.
+
+    Exits non-zero when the aggregate quality floors (mean recall@k >= 0.5,
+    MRR >= 0.3) are not met, so it can double as a CI gate against a live
+    database (Q16: RAG without eval is vibes).
+    """
+
+    async def _evaluate():
+        try:
+            with open(golden_set_path, encoding="utf-8") as fh:
+                golden_set = json.load(fh)
+            if not golden_set:
+                click.echo("[WARN] Golden set is empty — nothing to evaluate.")
+                return
+
+            click.echo("Checking database and Ollama service availability...")
+            await wait_for_services(AsyncSessionLocal, settings.OLLAMA_BASE_URL)
+
+            embed_service = EmbeddingService()
+            rankings = []
+            async with AsyncSessionLocal() as session:
+                repo = AsyncPostgresRepository(session)
+                for index, item in enumerate(golden_set, start=1):
+                    question = item["question"]
+                    relevant = {
+                        normalize_arxiv_id(i) for i in item["relevant_arxiv_ids"]
+                    }
+                    vector = await embed_service.generate_embedding(
+                        question, kind="query"
+                    )
+                    matches = await repo.search_similar_papers(
+                        query_vector=vector, top_k=top_k
+                    )
+                    retrieved = [
+                        normalize_arxiv_id(paper.arxiv_id) for paper, _ in matches
+                    ]
+                    hits = len(set(retrieved) & relevant)
+                    click.echo(
+                        f"[{index}/{len(golden_set)}] {question} — "
+                        f"{hits}/{len(relevant)} relevant papers in top {top_k}."
+                    )
+                    rankings.append((retrieved, relevant))
+
+            report = evaluate_set(rankings, k=top_k)
+            click.echo(
+                f"\n[REPORT] questions={report.question_count} "
+                f"recall@{top_k}={report.mean_recall_at_k:.2f} "
+                f"precision@{top_k}={report.mean_precision_at_k:.2f} "
+                f"MRR={report.mrr:.2f}"
+            )
+            if not report.passes:
+                click.echo("[FAIL] Retrieval quality floors not met.")
+                raise SystemExit(1)
+            click.echo("[PASS] Retrieval quality floors met.")
+        except Exception as e:
+            logger.exception("Retrieval evaluation failed.")
+            raise SystemExit(1) from e
+        finally:
+            await engine.dispose()
+
+    asyncio.run(_evaluate())
 
 
 if __name__ == "__main__":

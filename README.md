@@ -35,7 +35,7 @@ An end-to-end asynchronous Python pipeline built with **FastAPI**, **SQLAlchemy 
 
 - **Robust Ingestion Pipeline**: Fetching via curl_cffi (impersonating browser signatures to bypass 406 Not Acceptable blocks) with rate-limiting, exponential backoff, and secure parsing using defusedxml.
 - **Combined Ingestion & Embedding**: Single-stage workflow that fetches arXiv papers, generates 768-dimensional vector embeddings via Ollama (nomic-embed-text), and performs bulk upserts into PostgreSQL.
-- **Grounded RAG Pipeline (/api/v1/ask)**: Cosine similarity vector search over pgvector embeddings passed into a local LLM (qwen3.5:4b) to generate grounded, citation-backed responses with strict fallback handling.
+- **Grounded RAG Pipeline (/api/v1/ask)**: cosine similarity vector search over pgvector embeddings (with optional category/year pre-filtering, LLM query expansion, and listwise reranking — all config-gated) packed under a character budget, passed into a local LLM (qwen3.5:4b) to generate grounded, citation-backed responses. Generated citations are post-verified against the retrieved set; hallucinated IDs are stripped and reported (`citations_valid` / `invalid_citations`).
 - **Aggregated Analytics API**: PostgreSQL-native SQL analytical aggregations exposed via FastAPI endpoints for real-time visualization.
 - **Dockerized Infrastructure**: Complete multi-service setup (db, ollama, api, ingestion) with automated startup checks, health dependency handling, and model provisioning.
 
@@ -59,8 +59,10 @@ ppln-be-assessment/
 │   ├── repositories/        # Database repository layer (vector search & aggregations)
 │   ├── schemas/             # Pydantic DTOs for request/response payloads
 │   ├── services/
+│   │   ├── citations.py     # Post-generation citation extraction & verification
 │   │   ├── embedding.py     # Local Ollama vector generation service
-│   │   └── rag_service.py   # Grounded RAG QA logic
+│   │   ├── rag_service.py   # Grounded RAG QA logic (retrieval, budgeting, rerank)
+│   │   └── retrieval_eval.py # Golden-set retrieval metrics (recall@k, MRR)
 │   ├── cli.py               # Click CLI entrypoint for combined ingestion
 │   └── main.py              # FastAPI application server entrypoint
 ├── scripts/
@@ -99,6 +101,20 @@ LLM_MODEL=qwen3.5:4b
 
 # Logging verbosity for the API and the ingestion CLI
 LOG_LEVEL=INFO
+
+# --- RAG tuning (optional; these defaults match the legacy behaviour) ---
+# Cosine-distance ceiling for retrieval candidates
+RAG_DISTANCE_THRESHOLD=0.6
+# LLM sampling temperature for grounded answers
+RAG_TEMPERATURE=0.1
+# Max characters of retrieved context packed into the prompt (qwen3.5:4b has a small window)
+RAG_MAX_CONTEXT_CHARS=12000
+# Number of query variants per question (1 = single-shot, no LLM expansion)
+RAG_QUERY_VARIANTS=1
+# LLM listwise reranking of over-fetched candidates
+RAG_RERANK_ENABLED=false
+# Over-fetch multiplier before reranking (candidates capped at 50)
+RAG_OVERFETCH_FACTOR=3
 ```
 
 2. Launch Services with Docker Compose
@@ -180,14 +196,16 @@ Once running, interactive API documentation is accessible at http://localhost:80
 
 2. RAG Natural Language Query
   - Endpoint: POST /api/v1/ask
-  - Payload: {"question": "string", "top_k": 5}
-  - Description: Executes vector similarity retrieval against pgvector embeddings and constructs a grounded response using local LLM inference.
+  - Payload: `{"question": "string", "top_k": 5, "category": "cs.AI" (optional, ≤ 50 chars), "year": 2024 (optional, 1991–2100)}`
+  - Description: Executes vector similarity retrieval against pgvector embeddings (optionally pre-filtered by primary category and publication year) and constructs a grounded response using local LLM inference. Inline `[arXiv ID]` citations in the answer are verified against the retrieved papers; any citation that was not grounded in context is removed from the answer and reported in `invalid_citations` with `citations_valid: false`.
   ```bash
   curl -X POST "http://localhost:8000/api/v1/ask" \
   -H "Content-Type: application/json" \
   -d '{
     "question": "What advances have been made in attention mechanisms?",
-    "top_k": 3
+    "top_k": 3,
+    "category": "cs.CL",
+    "year": 2024
   }'
   ```
 
@@ -205,11 +223,24 @@ What is covered:
 - **Parser**: field mapping, skipping rules, deduplication, text sanitization, XXE protection (defusedxml).
 - **Fetcher**: request parameters, chrome impersonation, throttling, 429 exponential backoff.
 - **Embedding / RAG services**: prompt construction, retrieval parameters, relevance scoring, fallbacks, error propagation.
-- **Schemas**: request validation bounds (question length, `top_k`, `top_n`).
-- **CLI**: batch pagination math, early stop, embedding wiring, engine disposal, wipe confirmation.
+- **Schemas**: request validation bounds (question length, `top_k`, `top_n`, `category`/`year` filters).
+- **CLI**: batch pagination math, early stop, embedding wiring, engine disposal, wipe confirmation, `evaluate-retrieval` reporting and exit codes.
 - **API**: endpoint contracts (`/api/v1/analytics`, `/api/v1/ask`), validation errors (422), service errors (503/500).
+- **Citations & retrieval eval**: arXiv-ID extraction, normalization, verification/stripping; recall@k / precision@k / MRR math and quality floors.
+
+### Retrieval-quality evaluation (golden set)
+
+RAG quality is measured, not assumed. `tests/eval/golden_set.json` holds labeled questions (`question` + `relevant_arxiv_ids`); curate it for your ingested corpus. Two ways to run it:
+
+```bash
+make eval                                      # against your running, ingested stack
+RUN_LIVE_EVAL=1 python -m pytest tests/eval -v # same floors, as pytest tests
+```
+
+`make eval` (and the CLI it wraps) exits non-zero when mean recall@k < 0.5 or MRR < 0.3, so it can gate CI. The live pytest tests are marked `live_eval` (registered in `pytest.ini`) and skipped by default, keeping `make test` hermetic.
 
 ## Maintenance & Troubleshooting
 - **Database Connection Retries**: The ingestion service incorporates retry mechanisms with exponential backoff to handle PostgreSQL and Ollama startup delays smoothly.
 - **Rate Limit (HTTP 429)**: RateLimitedArxivFetcher automatically backs off when arXiv throttles connections. If heavily throttled, increase the delay_seconds parameter or wait a few minutes before re-running ingestion.
 - **Model Storage**: Ollama models are cached in the persistent Docker volume ollama_data to prevent re-downloading on container restarts.
+- **Changing the embedding model / prefixes**: nomic-embed-text is an asymmetric model — queries are prefixed `search_query:` and documents `search_document:` (see `EmbeddingService.generate_embedding(kind=...)`). If you change the model or the prefix scheme, re-embed the corpus (`make wipe && make ingest`); mixing vector spaces silently degrades retrieval quality.

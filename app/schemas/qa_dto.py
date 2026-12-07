@@ -14,6 +14,17 @@ class AskQuestionRequest(BaseModel):
         le=20,
         description="Maximum number of context papers to retrieve",
     )
+    category: str | None = Field(
+        default=None,
+        max_length=50,
+        description="Optional primary-category pre-filter (e.g. cs.AI)",
+    )
+    year: int | None = Field(
+        default=None,
+        ge=1991,
+        le=2100,
+        description="Optional publication-year pre-filter (arXiv launched in 1991)",
+    )
 
 
 class SourcePaperDTO(BaseModel):
@@ -26,3 +37,11 @@ class SourcePaperDTO(BaseModel):
 class AskQuestionResponse(BaseModel):
     answer: str
     sources: list[SourcePaperDTO]
+    citations_valid: bool = Field(
+        default=True,
+        description="Whether every citation in the answer maps to a retrieved paper",
+    )
+    invalid_citations: list[str] = Field(
+        default_factory=list,
+        description="Cited arXiv IDs that do not appear in the retrieved sources",
+    )

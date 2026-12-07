@@ -5,6 +5,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.domain.interfaces import StorageRepositoryProtocol
 from app.domain.models import Author, Category, Paper, paper_authors, paper_categories
 from app.schemas import PaperDTO
@@ -189,12 +190,21 @@ class AsyncPostgresRepository(StorageRepositoryProtocol):
         return float(result.scalar_one())
 
     async def search_similar_papers(
-        self, query_vector: list[float], top_k: int = 5, distance_threshold: float = 0.6
+        self,
+        query_vector: list[float],
+        top_k: int = 5,
+        distance_threshold: float | None = None,
+        primary_category: str | None = None,
+        published_year: int | None = None,
     ) -> list[tuple[Paper, float]]:
         """
         Retrieves the top_k papers nearest to the query vector using cosine distance.
-        Filters out papers whose cosine distance exceeds distance_threshold.
+        Filters out papers whose cosine distance exceeds distance_threshold and
+        optionally pre-filters by primary category / publication year (hybrid
+        metadata + vector search — Q16 remediation).
         """
+        if distance_threshold is None:
+            distance_threshold = settings.RAG_DISTANCE_THRESHOLD
 
         distance_expr = Paper.embedding.cosine_distance(query_vector)
 
@@ -205,6 +215,10 @@ class AsyncPostgresRepository(StorageRepositoryProtocol):
             .order_by(distance_expr)
             .limit(top_k)
         )
+        if primary_category is not None:
+            stmt = stmt.where(Paper.primary_category == primary_category)
+        if published_year is not None:
+            stmt = stmt.where(extract("year", Paper.published_at) == published_year)
 
         result = await self.session.execute(stmt)
         return [(row.Paper, float(row.distance)) for row in result.all()]

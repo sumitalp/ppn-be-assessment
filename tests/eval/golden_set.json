@@ -1,0 +1,22 @@
+[
+  {
+    "question": "How does the Transformer architecture use attention instead of recurrence?",
+    "relevant_arxiv_ids": ["1706.03762"]
+  },
+  {
+    "question": "What are scaling laws for neural language models?",
+    "relevant_arxiv_ids": ["2001.08361"]
+  },
+  {
+    "question": "How are vision transformers applied to image classification?",
+    "relevant_arxiv_ids": ["2010.11929"]
+  },
+  {
+    "question": "What is the chain-of-thought prompting technique for reasoning in large language models?",
+    "relevant_arxiv_ids": ["2201.11903"]
+  },
+  {
+    "question": "How does retrieval augmentation reduce hallucination in language models?",
+    "relevant_arxiv_ids": ["2005.11401"]
+  }
+]

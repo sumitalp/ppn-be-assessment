@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from app.core.config import settings
 from app.repositories.arxiv_repository import AsyncPostgresRepository
 from app.services.rag_service import RAGService
 from tests.conftest import make_paper_row
@@ -112,7 +113,11 @@ class TestRetrievalParameters:
         await rag.service.answer_question("Question?", top_k=7)
 
         rag.repo.search_similar_papers.assert_awaited_once_with(
-            query_vector=[0.1, 0.2, 0.3], top_k=7, distance_threshold=0.60
+            query_vector=[0.1, 0.2, 0.3],
+            top_k=7,
+            distance_threshold=settings.RAG_DISTANCE_THRESHOLD,
+            primary_category=None,
+            published_year=None,
         )
 
     async def test_query_embedding_is_generated_from_question(self, rag):
@@ -120,7 +125,18 @@ class TestRetrievalParameters:
 
         await rag.service.answer_question("What is attention?")
 
-        rag.embed.generate_embedding.assert_awaited_once_with("What is attention?")
+        rag.embed.generate_embedding.assert_awaited_once_with(
+            "What is attention?", kind="query"
+        )
+
+    async def test_category_and_year_filters_are_forwarded(self, rag):
+        rag.repo.search_similar_papers.return_value = []
+
+        await rag.service.answer_question("Question?", category="cs.LG", year=2024)
+
+        kwargs = rag.repo.search_similar_papers.await_args.kwargs
+        assert kwargs["primary_category"] == "cs.LG"
+        assert kwargs["published_year"] == 2024
 
 
 class TestSourceMapping:
@@ -155,3 +171,62 @@ class TestErrorPropagation:
 
         with pytest.raises(RuntimeError, match="llm crashed"):
             await rag.service.answer_question("Question?")
+
+
+class TestCitationVerification:
+    async def test_hallucinated_citation_is_stripped_and_flagged(self, rag):
+        rag.repo.search_similar_papers.return_value = [(make_paper_row(), 0.25)]
+        rag.llm_create.return_value = _completion(
+            "Self-attention [2101.00001v1] and scaling laws [9999.99999v1]."
+        )
+
+        result = await rag.service.answer_question("Question?")
+
+        assert result["citations_valid"] is False
+        assert result["invalid_citations"] == ["9999.99999v1"]
+        assert "[9999.99999v1]" not in result["answer"]
+        assert "[2101.00001v1]" in result["answer"]
+
+    async def test_version_suffix_mismatch_is_tolerated(self, rag):
+        rag.repo.search_similar_papers.return_value = [(make_paper_row(), 0.25)]
+        rag.llm_create.return_value = _completion("Cited paper [2101.00001].")
+
+        result = await rag.service.answer_question("Question?")
+
+        assert result["citations_valid"] is True
+        assert result["invalid_citations"] == []
+
+    async def test_sources_only_reflect_context_papers(self, rag, monkeypatch):
+        monkeypatch.setattr(settings, "RAG_MAX_CONTEXT_CHARS", 200)
+        first = make_paper_row()
+        second = make_paper_row(arxiv_id="2101.00002v1", title="Second Paper")
+        rag.repo.search_similar_papers.return_value = [(first, 0.1), (second, 0.2)]
+
+        result = await rag.service.answer_question("Question?")
+
+        # The second paper fell outside the budget and must not be listed
+        # as a source the model could have used.
+        assert len(result["sources"]) == 1
+        assert result["sources"][0]["arxiv_id"] == "2101.00001v1"
+
+
+class TestContextBudget:
+    async def test_first_paper_is_truncated_not_dropped(self, rag, monkeypatch):
+        monkeypatch.setattr(settings, "RAG_MAX_CONTEXT_CHARS", 300)
+        rag.repo.search_similar_papers.return_value = [
+            (make_paper_row(summary="x" * 500), 0.1),
+        ]
+
+        await rag.service.answer_question("Question?")
+
+        user_prompt = rag.llm_create.await_args.kwargs["messages"][1]["content"]
+        assert "..." in user_prompt
+        assert len(user_prompt) < 600
+
+    async def test_full_context_fits_within_budget_by_default(self, rag):
+        rag.repo.search_similar_papers.return_value = [(make_paper_row(), 0.25)]
+
+        await rag.service.answer_question("What is attention?")
+
+        user_prompt = rag.llm_create.await_args.kwargs["messages"][1]["content"]
+        assert make_paper_row().summary in user_prompt

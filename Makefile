@@ -11,7 +11,7 @@ MAX_RESULTS ?= 50
 TOTAL       ?= 100
 
 .DEFAULT_GOAL := help
-.PHONY: help build up down restart logs ps test test-local coverage audit ingest wipe migrate clean
+.PHONY: help build up down restart logs ps test test-local coverage audit ingest wipe eval migrate clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -57,6 +57,9 @@ ingest: ## Run a manual ingestion batch inside Docker
 
 wipe: ## Wipe all ingested data (interactive confirmation)
 	$(COMPOSE) run --rm -it ingestion python -m app.cli wipe
+
+eval: ## Evaluate retrieval quality on the golden set (needs a running, ingested stack)
+	$(COMPOSE) run --rm ingestion python -m app.cli evaluate-retrieval --golden-set tests/eval/golden_set.json
 
 migrate: ## Apply pending Alembic migrations inside Docker
 	$(COMPOSE) run --rm --no-deps ingestion alembic upgrade head

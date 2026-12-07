@@ -44,6 +44,28 @@ class TestAskQuestionRequest:
         req = AskQuestionRequest(question="a" * 2000)
         assert len(req.question) == 2000
 
+    def test_optional_filters_default_to_none(self):
+        req = AskQuestionRequest(question="Question?")
+        assert req.category is None
+        assert req.year is None
+
+    def test_category_and_year_filters_are_accepted(self):
+        req = AskQuestionRequest(question="Question?", category="cs.AI", year=2021)
+        assert req.category == "cs.AI"
+        assert req.year == 2021
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"category": "x" * 51},
+            {"year": 1990},
+            {"year": 2101},
+        ],
+    )
+    def test_filter_bounds_are_enforced(self, payload):
+        with pytest.raises(ValidationError):
+            AskQuestionRequest(question="Question?", **payload)
+
 
 class TestAskQuestionResponse:
     def test_round_trip_serialization(self):
@@ -61,6 +83,14 @@ class TestAskQuestionResponse:
         data = resp.model_dump()
         assert data["sources"][0]["relevance_score"] == 0.75
         assert AskQuestionResponse.model_validate(data) == resp
+
+    def test_citation_verification_fields_default_clean(self):
+        resp = AskQuestionResponse(answer="ok", sources=[])
+
+        data = resp.model_dump()
+
+        assert data["citations_valid"] is True
+        assert data["invalid_citations"] == []
 
 
 class TestVisualizationMetricsResponse:

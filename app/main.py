@@ -126,7 +126,10 @@ async def ask_rag_question(
         repo = AsyncPostgresRepository(db)
         rag_service = RAGService(repo)
         result = await rag_service.answer_question(
-            question=payload.question, top_k=payload.top_k
+            question=payload.question,
+            top_k=payload.top_k,
+            category=payload.category,
+            year=payload.year,
         )
         return result
     except RuntimeError as e:
